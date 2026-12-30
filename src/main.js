@@ -1,27 +1,48 @@
-import "@fontsource/instrument-serif/400.css";
-import "@fontsource/instrument-serif/400-italic.css";
 import "@fontsource/ibm-plex-sans/400.css";
 import "@fontsource/ibm-plex-sans/500.css";
+import "@fontsource/ibm-plex-sans/600.css";
 import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/500.css";
 import "@fontsource-variable/noto-sans/wght.css";
 import "./style.css";
 import { zh, ui } from "./i18n.js";
-import { paintAvatars } from "./avatar.js";
-import { mountOrrery } from "./orrery.js";
 
 const root = document.documentElement;
-window.__dlReady = true;
-const L = () => ui[root.lang === "zh-CN" ? "zh-CN" : "en"];
-
-/* ---------- theme ---------- */
 const themeBtn = document.getElementById("theme-toggle");
+const langBtn = document.getElementById("lang-toggle");
 const themeMeta = document.querySelector('meta[name="theme-color"]');
 const systemLight = window.matchMedia("(prefers-color-scheme: light)");
 
+const defaultEn = new Map();
+document.querySelectorAll("[data-i18n]").forEach((el) => {
+  defaultEn.set(el, el.textContent);
+});
+
+const state = {
+  activeSession: "local-main", // "local-main" | "remote-bench" | "forked-bench"
+  hasForked: false,
+  mode: "confirm", // "auto" | "confirm" | "full"
+  confirmDecision: "pending", // "pending" | "denied" | "once" | "always"
+  browserOpen: true,
+  takeover: false,
+  pageAttached: false,
+  epoch: 12,
+  mobileTab: "chat", // "sessions" | "chat" | "browser"
+};
+
+function currentLang() {
+  return root.lang === "zh-CN" ? "zh-CN" : "en";
+}
+
+function t() {
+  return ui[currentLang()];
+}
+
+/* ---------- theme ---------- */
 function storedTheme() {
   try {
-    const t = localStorage.getItem("dl-theme");
-    return t === "light" || t === "dark" ? t : null;
+    const val = localStorage.getItem("dl-theme");
+    return val === "light" || val === "dark" ? val : null;
   } catch {
     return null;
   }
@@ -29,40 +50,14 @@ function storedTheme() {
 
 function paintTheme(theme) {
   root.dataset.theme = theme;
-  if (themeMeta) themeMeta.content = theme === "light" ? "#f4f0e8" : "#0a0909";
-  syncThemeLabel();
+  if (themeMeta) themeMeta.content = theme === "light" ? "#f6f5f1" : "#0e1013";
+  syncThemeAria();
 }
 
-function syncThemeLabel() {
-  const light = root.dataset.theme === "light";
-  const zhUI = root.lang === "zh-CN";
-  themeBtn.setAttribute(
-    "aria-label",
-    light ? (zhUI ? "切换到深色模式" : "Switch to dark theme") : zhUI ? "切换到浅色模式" : "Switch to light theme",
-  );
-}
-
-function switchTheme(next, originEl) {
-  const apply = () => paintTheme(next);
-  if (!document.startViewTransition) {
-    apply();
-    return;
-  }
-  const r = originEl.getBoundingClientRect();
-  const x = r.left + r.width / 2;
-  const y = r.top + r.height / 2;
-  const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-  root.classList.add("theme-switching");
-  const vt = document.startViewTransition(apply);
-  vt.ready
-    .then(() => {
-      root.animate(
-        { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
-        { duration: 620, easing: "cubic-bezier(0.65, 0, 0.35, 1)", pseudoElement: "::view-transition-new(root)" },
-      );
-    })
-    .catch(() => {});
-  vt.finished.finally(() => root.classList.remove("theme-switching"));
+function syncThemeAria() {
+  const dict = t();
+  const isLight = root.dataset.theme === "light";
+  themeBtn.setAttribute("aria-label", isLight ? dict.themeToDark : dict.themeToLight);
 }
 
 themeBtn.addEventListener("click", () => {
@@ -70,188 +65,462 @@ themeBtn.addEventListener("click", () => {
   try {
     localStorage.setItem("dl-theme", next);
   } catch {}
-  switchTheme(next, themeBtn);
+  paintTheme(next);
 });
 
-systemLight.addEventListener?.("change", (e) => {
-  if (!storedTheme()) paintTheme(e.matches ? "light" : "dark");
+systemLight.addEventListener("change", (ev) => {
+  if (!storedTheme()) paintTheme(ev.matches ? "light" : "dark");
 });
 
-/* ---------- language ---------- */
-const en = {};
-const textNodes = document.querySelectorAll("[data-i18n]");
-const htmlNodes = document.querySelectorAll("[data-i18n-html]");
-const altNodes = document.querySelectorAll("[data-i18n-alt]");
-textNodes.forEach((el) => (en[el.dataset.i18n] = el.textContent.trim()));
-htmlNodes.forEach((el) => (en[el.dataset.i18nHtml] = el.innerHTML.trim()));
-altNodes.forEach((el) => (en[el.dataset.i18nAlt] = el.getAttribute("alt")));
-const enTitle = document.title;
-const enDesc = document.querySelector('meta[name="description"]').content;
-const langBtn = document.getElementById("lang-toggle");
-const t = (k) => (root.lang === "zh-CN" ? zh[k] : undefined) ?? en[k];
-
+/* ---------- i18n ---------- */
 function applyLang(lang) {
-  const dict = lang === "zh-CN" ? zh : en;
-  const pick = (k) => dict[k] ?? en[k];
-  textNodes.forEach((el) => (el.textContent = pick(el.dataset.i18n)));
-  htmlNodes.forEach((el) => (el.innerHTML = pick(el.dataset.i18nHtml)));
-  altNodes.forEach((el) => el.setAttribute("alt", pick(el.dataset.i18nAlt)));
   root.lang = lang;
-  const isZh = lang === "zh-CN";
-  document.title = isZh ? "Daat Locus — 一个对话，一群 Actor，你所有的设备" : enTitle;
-  document.querySelector('meta[name="description"]').content = isZh
-    ? "Daat Locus 是一个开源 AI 助手。在一个对话里提出请求，大一点的任务交给一群叫作 Actor 的 AI 智能体，在你的电脑和手机上同时开工。"
-    : enDesc;
-  langBtn.textContent = isZh ? "EN" : "中文";
-  langBtn.setAttribute("aria-label", isZh ? "Switch to English" : "切换到中文");
-  syncThemeLabel();
+  const dict = ui[lang];
+  document.title = dict.pageTitle;
+  langBtn.textContent = dict.langToggle;
+  langBtn.setAttribute("aria-label", dict.langAria);
+
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    const key = el.dataset.i18n;
+    if (lang === "zh-CN" && key in zh) {
+      el.textContent = zh[key];
+    } else if (defaultEn.has(el)) {
+      el.textContent = defaultEn.get(el);
+    }
+  });
+
+  syncThemeAria();
+  renderWorkbench();
 }
 
 langBtn.addEventListener("click", () => {
-  const next = root.lang === "zh-CN" ? "en" : "zh-CN";
-  const swap = () => applyLang(next);
-  if (document.startViewTransition) document.startViewTransition(swap);
-  else swap();
+  const next = currentLang() === "zh-CN" ? "en" : "zh-CN";
   try {
     localStorage.setItem("dl-lang", next);
   } catch {}
+  applyLang(next);
 });
 
-/* ---------- entrance + scroll reveal ---------- */
-const nav = document.querySelector(".nav");
-// Stagger siblings inside a group so they arrive one after another.
-document.querySelectorAll(".reveal-group").forEach((group) => {
-  [...group.querySelectorAll(":scope > .reveal")].forEach((el, i) => el.style.setProperty("--d", `${i * 90}ms`));
-});
-
-// Two-way reveal: elements animate in when they enter the reading band and
-// animate out in the direction they leave, every time.
-const revealables = document.querySelectorAll(".reveal, .reveal-head");
-if (!("IntersectionObserver" in window)) {
-  revealables.forEach((el) => el.classList.add("is-in"));
-} else {
-  const thresholds = [];
-  for (let i = 0; i <= 10; i++) thresholds.push(i / 100);
-  for (let i = 3; i <= 20; i++) thresholds.push(i / 20);
-  const io = new IntersectionObserver(
-    (entries) => {
-      for (const e of entries) {
-        const el = e.target;
-        const h = e.boundingClientRect.height || 1;
-        const seen = e.isIntersecting ? e.intersectionRect.height : 0;
-        const isIn = el.classList.contains("is-in");
-        // Hysteresis: enter late, leave late, so the boundary never flickers.
-        if (!isIn && seen >= Math.min(120, h * 0.2)) {
-          el.classList.remove("is-out-up");
-          el.classList.add("is-in");
-        } else if ((isIn || !e.isIntersecting) && seen < Math.min(48, h * 0.08)) {
-          const r = e.rootBounds;
-          const above = r ? e.boundingClientRect.top + h / 2 < r.top + r.height / 2 : false;
-          el.classList.remove("is-in");
-          el.classList.toggle("is-out-up", above);
-        }
-      }
-    },
-    { rootMargin: "-15% 0px -10% 0px", threshold: thresholds },
-  );
-  // The footer wordmark ends the page, so it can never reach the reading band; use the full viewport.
-  const edge = new IntersectionObserver((entries) => entries.forEach((e) => e.target.classList.toggle("is-in", e.isIntersecting)), {
-    threshold: 0.3,
+/* ---------- copy buttons ---------- */
+document.querySelectorAll("[data-copy-target]").forEach((btn) => {
+  let timer = null;
+  btn.addEventListener("click", async () => {
+    const target = document.getElementById(btn.dataset.copyTarget);
+    if (!target) return;
+    const text = target.textContent.trim();
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+      } catch {}
+      document.body.removeChild(ta);
+    }
+    btn.textContent = t().copied;
+    btn.classList.add("is-copied");
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      btn.textContent = t().copy;
+      btn.classList.remove("is-copied");
+    }, 1600);
   });
-  revealables.forEach((el) => (el.classList.contains("footer__giant") ? edge : io).observe(el));
+});
 
-  // A jump (anchor link, Home key) skips elements without the observer seeing them leave.
-  // Once scrolling settles, point every hidden element at the side it now sits on.
-  let settle = 0;
-  addEventListener(
-    "scroll",
-    () => {
-      clearTimeout(settle);
-      settle = setTimeout(() => {
-        for (const el of revealables) {
-          if (el.classList.contains("is-in")) continue;
-          el.classList.toggle("is-out-up", el.getBoundingClientRect().bottom < innerHeight / 2);
-        }
-      }, 140);
-    },
-    { passive: true },
-  );
+/* ---------- interactive workbench ---------- */
+const wbRoot = document.getElementById("wb-root");
+const wbHeaderSession = document.getElementById("wb-header-session");
+const wbLocalDeviceLabel = document.getElementById("wb-local-device-label");
+const wbLocalSessions = document.getElementById("wb-local-sessions");
+const wbRemoteSessions = document.getElementById("wb-remote-sessions");
+const wbStream = document.getElementById("wb-stream");
+const wbChips = document.getElementById("wb-composer-chips");
+const wbInputText = document.getElementById("wb-input-text");
+const wbBrowserToggle = document.getElementById("wb-browser-toggle");
+const wbBrowserReload = document.getElementById("wb-browser-reload");
+const wbAttachPage = document.getElementById("wb-attach-page");
+const wbTakeoverBar = document.getElementById("wb-takeover-bar");
+const wbTakeoverText = document.getElementById("wb-takeover-text");
+const wbTakeoverBtn = document.getElementById("wb-takeover-btn");
+const wbTakeoverIconUse = document.querySelector("#wb-takeover-icon use");
+const wbPageEpoch = document.getElementById("wb-page-epoch");
+
+const modeButtons = [
+  document.getElementById("wb-mode-auto"),
+  document.getElementById("wb-mode-confirm"),
+  document.getElementById("wb-mode-full"),
+];
+
+const mobileTabButtons = Array.from(document.querySelectorAll("[data-wb-tab]"));
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
 }
 
-// The hero eases away as you scroll past it and comes back when you return.
-const scrub = [
-  { el: document.querySelector(".hero__text"), lift: 90, y: 0 },
-  { el: document.querySelector(".orrery"), lift: 40, y: 0, inner: document.getElementById("orrery") },
-];
-function scrubHero() {
-  const line = nav.offsetHeight;
-  for (const s of scrub) {
-    if (!s.el) continue;
-    const r = s.el.getBoundingClientRect();
-    const top = r.top - s.y; // position without our own offset
-    const p = Math.min(1, Math.max(0, (line - top) / (r.height * 0.85)));
-    s.y = -p * s.lift;
-    s.el.style.transform = p ? `translate3d(0, ${s.y.toFixed(1)}px, 0)` : "";
-    s.el.style.opacity = p ? (1 - p * 0.9).toFixed(3) : "";
-    if (s.inner) s.inner.style.transform = p ? `scale(${(1 - p * 0.08).toFixed(4)})` : "";
+function icon(id) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  use.setAttribute("href", `#${id}`);
+  svg.appendChild(use);
+  return svg;
+}
+
+function renderSidebar() {
+  const dict = t();
+  wbLocalDeviceLabel.textContent = dict.localDevice;
+
+  wbLocalSessions.innerHTML = "";
+  const localItems = [
+    {
+      id: "local-main",
+      title: dict.sessionLocalTitle,
+      meta: dict.sessionLocalMeta,
+      forked: false,
+    },
+  ];
+  if (state.hasForked) {
+    localItems.push({
+      id: "forked-bench",
+      title: dict.sessionForkedTitle,
+      meta: dict.sessionForkedMeta,
+      forked: true,
+    });
+  }
+
+  for (const item of localItems) {
+    const li = el("li");
+    const btn = el("button", "wb__session-btn");
+    btn.type = "button";
+    btn.id = item.id === "local-main" ? "wb-session-local" : "wb-session-forked";
+    btn.setAttribute("aria-current", state.activeSession === item.id ? "true" : "false");
+    btn.appendChild(el("span", "wb__session-title", item.title));
+    const meta = el("span", "wb__session-meta mono", item.meta);
+    btn.appendChild(meta);
+    btn.addEventListener("click", () => {
+      state.activeSession = item.id;
+      state.mobileTab = "chat";
+      renderWorkbench();
+    });
+    li.appendChild(btn);
+    wbLocalSessions.appendChild(li);
+  }
+
+  wbRemoteSessions.innerHTML = "";
+  const li = el("li");
+  const rBtn = el("button", "wb__session-btn");
+  rBtn.type = "button";
+  rBtn.id = "wb-session-remote";
+  rBtn.setAttribute("aria-current", state.activeSession === "remote-bench" ? "true" : "false");
+  rBtn.appendChild(el("span", "wb__session-title", dict.sessionRemoteTitle));
+  rBtn.appendChild(el("span", "wb__session-meta mono", dict.sessionRemoteMeta));
+  rBtn.addEventListener("click", () => {
+    state.activeSession = "remote-bench";
+    state.mobileTab = "chat";
+    renderWorkbench();
+  });
+  li.appendChild(rBtn);
+  wbRemoteSessions.appendChild(li);
+}
+
+function buildUserMessage(text) {
+  const row = el("div", "wb__msg wb__msg--user");
+  const avatar = el("div", "wb__avatar wb__avatar--user");
+  avatar.appendChild(icon("i-avatar-kite"));
+  const body = el("div", "wb__msg-body", text);
+  row.append(avatar, body);
+  return row;
+}
+
+function buildAgentFrame() {
+  const row = el("div", "wb__msg wb__msg--agent");
+  const avatar = el("div", "wb__avatar wb__avatar--agent");
+  avatar.appendChild(icon("i-avatar-orbit"));
+  const col = el("div", "wb__msg-col");
+  row.append(avatar, col);
+  return { row, col };
+}
+
+function buildTerminalStep(command, statusClass, badgeText, outputText, iconId) {
+  const box = el("div", `wb__cmd ${statusClass || ""}`);
+  const head = el("div", "wb__cmd-head");
+  const left = el("span", "wb__cmd-line mono");
+  left.append(icon("i-terminal"), document.createTextNode(command));
+  const badge = el("span", "wb__cmd-badge mono");
+  if (iconId) badge.appendChild(icon(iconId));
+  badge.appendChild(document.createTextNode(badgeText));
+  head.append(left, badge);
+  box.appendChild(head);
+  if (outputText) {
+    const pre = el("pre", "wb__cmd-out mono");
+    pre.textContent = outputText;
+    box.appendChild(pre);
+  }
+  return box;
+}
+
+function renderLocalMainStream() {
+  const dict = t();
+  wbHeaderSession.textContent = dict.sessionLocalTitle;
+
+  wbStream.appendChild(buildUserMessage(dict.userPrompt));
+
+  const { row, col } = buildAgentFrame();
+  col.appendChild(
+    buildTerminalStep(
+      "cargo check --workspace --target wasm32-unknown-unknown",
+      "wb__cmd--ok",
+      dict.safeCmdBadge,
+      dict.safeCmdOut,
+      "i-check"
+    )
+  );
+  col.appendChild(el("p", "wb__agent-text", dict.assistantIntro));
+
+  const riskyCmd = "git push --force-with-lease origin dl-next";
+
+  if (state.mode === "auto") {
+    const rejected = el("div", "wb__notice wb__notice--blocked");
+    const rHead = el("div", "wb__notice-head");
+    rHead.append(icon("i-mode-auto"), el("strong", "", dict.autoRejectedTitle));
+    rejected.append(
+      rHead,
+      el("code", "wb__notice-cmd mono", riskyCmd),
+      el("p", "wb__notice-body", dict.autoRejectedBody)
+    );
+    col.appendChild(rejected);
+  } else if (state.mode === "confirm") {
+    if (state.confirmDecision === "pending") {
+      const card = el("div", "wb__review-card");
+      card.id = "wb-confirm-card";
+      const cHead = el("div", "wb__review-head");
+      cHead.append(icon("i-mode-confirm"), el("strong", "", dict.confirmCardTitle));
+      card.append(
+        cHead,
+        el("pre", "wb__review-cmd mono", riskyCmd),
+        el("p", "wb__review-meta mono", dict.confirmWorkdir)
+      );
+      const actions = el("div", "wb__review-actions");
+
+      const denyBtn = el("button", "wb__act-btn wb__act-btn--deny", dict.confirmDeny);
+      denyBtn.type = "button";
+      denyBtn.id = "wb-cmd-deny";
+      denyBtn.addEventListener("click", () => {
+        state.confirmDecision = "denied";
+        renderStream();
+      });
+
+      const onceBtn = el("button", "wb__act-btn wb__act-btn--primary", dict.confirmOnce);
+      onceBtn.type = "button";
+      onceBtn.id = "wb-cmd-once";
+      onceBtn.addEventListener("click", () => {
+        state.confirmDecision = "once";
+        renderStream();
+      });
+
+      const alwaysBtn = el("button", "wb__act-btn", dict.confirmAlways);
+      alwaysBtn.type = "button";
+      alwaysBtn.id = "wb-cmd-always";
+      alwaysBtn.addEventListener("click", () => {
+        state.confirmDecision = "always";
+        renderStream();
+      });
+
+      actions.append(denyBtn, onceBtn, alwaysBtn);
+      card.appendChild(actions);
+      col.appendChild(card);
+    } else if (state.confirmDecision === "denied") {
+      const blocked = el("div", "wb__notice wb__notice--blocked");
+      const bHead = el("div", "wb__notice-head");
+      bHead.append(icon("i-x"), el("strong", "", dict.confirmDeniedTitle));
+      blocked.append(
+        bHead,
+        el("code", "wb__notice-cmd mono", riskyCmd),
+        el("p", "wb__notice-body", dict.confirmDeniedBody)
+      );
+      const resetBtn = el("button", "wb__inline-reset mono", dict.resetConfirm);
+      resetBtn.type = "button";
+      resetBtn.addEventListener("click", () => {
+        state.confirmDecision = "pending";
+        renderStream();
+      });
+      blocked.appendChild(resetBtn);
+      col.appendChild(blocked);
+    } else {
+      const badge =
+        state.confirmDecision === "always" ? dict.confirmAlwaysBadge : dict.confirmOnceBadge;
+      col.appendChild(
+        buildTerminalStep(riskyCmd, "wb__cmd--ok", badge, dict.confirmOnceOut, "i-check")
+      );
+      const resetBtn = el("button", "wb__inline-reset mono", dict.resetConfirm);
+      resetBtn.type = "button";
+      resetBtn.addEventListener("click", () => {
+        state.confirmDecision = "pending";
+        renderStream();
+      });
+      col.appendChild(resetBtn);
+    }
+  } else {
+    col.appendChild(
+      buildTerminalStep(riskyCmd, "wb__cmd--full", dict.fullBadge, dict.fullOut, "i-mode-full")
+    );
+  }
+
+  wbStream.appendChild(row);
+}
+
+function renderRemoteStream(isForkedView) {
+  const dict = t();
+  wbHeaderSession.textContent = isForkedView ? dict.sessionForkedTitle : dict.sessionRemoteTitle;
+
+  const banner = el("div", isForkedView ? "wb__banner wb__banner--forked" : "wb__banner");
+  const bTop = el("div", "wb__banner-top");
+  bTop.append(icon("i-fork"), el("p", "", isForkedView ? dict.forkedBanner : dict.remoteBanner));
+  banner.appendChild(bTop);
+
+  if (!isForkedView) {
+    const forkBtn = el("button", "btn btn--primary btn--sm", dict.remoteForkBtn);
+    forkBtn.type = "button";
+    forkBtn.id = "wb-fork-btn";
+    forkBtn.addEventListener("click", () => {
+      state.hasForked = true;
+      state.activeSession = "forked-bench";
+      renderWorkbench();
+    });
+    banner.appendChild(forkBtn);
+  }
+
+  wbStream.appendChild(banner);
+  wbStream.appendChild(buildUserMessage(dict.remoteUserMsg));
+
+  const { row, col } = buildAgentFrame();
+  col.appendChild(el("p", "wb__agent-text", dict.remoteAgentMsg));
+  col.appendChild(
+    buildTerminalStep(
+      "cargo test -p dl-backend -- --ignored",
+      "wb__cmd--ok",
+      "Arch-Workstation · TurnKey::Inherited",
+      "test result: ok. 3 passed; 0 failed; regression.log attached",
+      "i-check"
+    )
+  );
+  wbStream.appendChild(row);
+}
+
+function renderStream() {
+  wbStream.innerHTML = "";
+  if (state.activeSession === "local-main") {
+    renderLocalMainStream();
+  } else if (state.activeSession === "remote-bench") {
+    renderRemoteStream(false);
+  } else {
+    renderRemoteStream(true);
   }
 }
 
-// Start the hero entrance once fonts are ready (or after a short grace period).
-const ready = () => root.classList.add("is-ready");
-Promise.race([document.fonts?.ready ?? Promise.resolve(), new Promise((r) => setTimeout(r, 700))]).then(() =>
-  requestAnimationFrame(ready),
-);
+function renderComposer() {
+  const dict = t();
+  wbInputText.textContent = dict.inputPlaceholder;
+  wbChips.innerHTML = "";
+  if (state.pageAttached) {
+    const chip = el("span", "wb__chip mono");
+    chip.id = "wb-attached-chip";
+    chip.append(icon("i-paperclip"), document.createTextNode(dict.chipPage));
+    const close = el("button", "wb__chip-close");
+    close.type = "button";
+    close.setAttribute("aria-label", dict.chipRemoveAria);
+    close.appendChild(icon("i-x"));
+    close.addEventListener("click", () => {
+      state.pageAttached = false;
+      renderComposer();
+    });
+    chip.appendChild(close);
+    wbChips.appendChild(chip);
+  }
 
-/* ---------- nav: scrolled state and reading progress ---------- */
-let ticking = false;
-const onScroll = () => {
-  if (ticking) return;
-  ticking = true;
-  requestAnimationFrame(() => {
-    const max = document.documentElement.scrollHeight - innerHeight;
-    nav.classList.toggle("is-scrolled", scrollY > 24);
-    nav.style.setProperty("--p", max > 0 ? (scrollY / max).toFixed(4) : "0");
-    scrubHero();
-    ticking = false;
+  for (const btn of modeButtons) {
+    const active = btn.dataset.mode === state.mode;
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  }
+}
+
+function renderBrowser() {
+  const dict = t();
+  wbRoot.dataset.browserOpen = state.browserOpen ? "true" : "false";
+  wbBrowserToggle.setAttribute("aria-pressed", state.browserOpen ? "true" : "false");
+  wbTakeoverBar.dataset.state = state.takeover ? "human" : "agent";
+  wbTakeoverIconUse.setAttribute("href", state.takeover ? "#i-hand" : "#i-mode-auto");
+  wbTakeoverText.textContent = state.takeover ? dict.takeoverHumanText : dict.takeoverAgentText;
+  wbTakeoverBtn.textContent = state.takeover ? dict.takeoverHumanBtn : dict.takeoverAgentBtn;
+  wbPageEpoch.textContent = `epoch #${state.epoch}`;
+}
+
+function renderMobileTabs() {
+  wbRoot.dataset.mobileView = state.mobileTab;
+  for (const btn of mobileTabButtons) {
+    btn.setAttribute("aria-selected", btn.dataset.wbTab === state.mobileTab ? "true" : "false");
+  }
+}
+
+function renderWorkbench() {
+  renderMobileTabs();
+  renderSidebar();
+  renderStream();
+  renderComposer();
+  renderBrowser();
+}
+
+for (const btn of modeButtons) {
+  btn.addEventListener("click", () => {
+    state.mode = btn.dataset.mode;
+    if (state.mode === "confirm") state.confirmDecision = "pending";
+    if (state.activeSession !== "local-main") state.activeSession = "local-main";
+    renderWorkbench();
   });
-};
-onScroll();
-addEventListener("scroll", onScroll, { passive: true });
-addEventListener("resize", onScroll, { passive: true });
-/* ---------- pointer spotlight on tiles and cards ---------- */
-document.querySelectorAll(".tile").forEach((el) => {
-  el.addEventListener(
-    "pointermove",
-    (e) => {
-      const r = el.getBoundingClientRect();
-      el.style.setProperty("--mx", `${e.clientX - r.left}px`);
-      el.style.setProperty("--my", `${e.clientY - r.top}px`);
-    },
-    { passive: true },
-  );
+}
+
+wbBrowserToggle.addEventListener("click", () => {
+  state.browserOpen = !state.browserOpen;
+  if (state.browserOpen) state.mobileTab = "browser";
+  else if (state.mobileTab === "browser") state.mobileTab = "chat";
+  renderWorkbench();
 });
 
-/* ---------- copy buttons on code blocks ---------- */
-document.querySelectorAll(".term__copy").forEach((btn) => {
-  btn.addEventListener("click", async () => {
-    const code = btn.closest(".term").querySelector("code").textContent;
-    try {
-      await navigator.clipboard.writeText(code);
-      btn.textContent = L().copied;
-      btn.classList.add("is-done");
-      setTimeout(() => {
-        btn.textContent = t("copy");
-        btn.classList.remove("is-done");
-      }, 1600);
-    } catch {}
-  });
+wbBrowserReload.addEventListener("click", () => {
+  state.epoch += 1;
+  renderBrowser();
 });
 
-/* ---------- app replicas ---------- */
-paintAvatars();
+wbTakeoverBtn.addEventListener("click", () => {
+  state.takeover = !state.takeover;
+  state.epoch += 1;
+  renderBrowser();
+});
 
-applyLang(root.lang === "zh-CN" ? "zh-CN" : "en");
+wbAttachPage.addEventListener("click", () => {
+  state.pageAttached = true;
+  if (window.matchMedia("(max-width: 859px)").matches) {
+    state.mobileTab = "chat";
+    renderMobileTabs();
+  }
+  renderComposer();
+});
 
-/* ---------- orrery ---------- */
-mountOrrery(document.getElementById("orrery"));
+for (const btn of mobileTabButtons) {
+  btn.addEventListener("click", () => {
+    state.mobileTab = btn.dataset.wbTab;
+    renderMobileTabs();
+  });
+}
+
+/* ---------- init ---------- */
+paintTheme(root.dataset.theme === "light" ? "light" : "dark");
+applyLang(currentLang());

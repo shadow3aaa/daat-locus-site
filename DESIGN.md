@@ -1,71 +1,26 @@
-# Design notes
+# Design Notes
 
-## What the project actually is (from the source)
+## What the site represents (`dl-next`)
 
-- A local-first, Rust-built Agent platform (Apache-2.0) with a Tauri desktop client,
-  an Android APK and a browser entry.
-- **Core** is the single preset Actor and the only place you talk to. It coordinates;
-  every other Actor is created and named by the Actor that needs it, after a
-  mythological figure that fits the task, with a model chosen for the task.
-- **Actor = Agent core + Apps.** An App is a domain state machine exposing tools and
-  is the only tool abstraction. Standard MCP servers install as Apps.
-- Each Actor runs one serial stream; Actors advance concurrently.
-- **Boundaries:** native sandboxes (AppContainer on Windows, Seatbelt on macOS,
-  bubblewrap on Linux) that fail closed. Hitting a boundary triggers an independent
-  automatic review (approve/deny only). Denials can be appealed to Core, which asks
-  the owner. Uncertain effects are never replayed. Sudo is an explicit, reviewed exception.
-- **Devices:** one account Core shared across devices (identity, inbox, conversation),
-  end-to-end encrypted channels over a relay you can host on Cloudflare Workers,
-  automatic hand-off when a device disappears. A single device works on its own.
-- **Hands:** virtual-screen ComputerUse, a shared Agent browser, Web reading, Terminal,
-  Files, PhoneUse on Android, conversation import from other AI apps.
-- **Models:** OpenAI-compatible, Anthropic-compatible, Ollama Cloud and Codex-compatible
-  (ChatGPT subscription) providers.
+- **Daat Locus** is a local-first AI session workbench built with Rust, the custom GPU-rendered **Tessera** UI stack, and a Lean 4 formally verified backend kernel (`DL.Runtime.verified`).
+- It targets Windows, macOS, Linux, Android, and Web (`wasm32-unknown-unknown`) at `/app/`, where SQLite persists over OPFS sync workers, secrets stay in non-extractable IndexedDB WebCrypto `AES-GCM` keys, and commands execute in a warm-snapshotted `v86` Alpine Linux VM over `virtio-9p`.
+- **Execution model:** OS filesystem write sandboxes are removed. Commands run directly under three modes (`Automatic`, `Confirm`, `Full Access`) backed by LLM risk review and scoped command memory (session or project). Rejected commands are marked explicitly unexecuted; uncertain side effects are never silently replayed.
+- **Built-in browser:** Native system WebView (`tessera-webview`) embedded as a desktop split pane or mobile workspace view with bottom-sheet tabs, one-click human takeover / hand-back, `@page` context attachment, and `snapshot_epoch`-fenced DOM actions.
+- **Cross-device sessions:** Sessions stay bound to the device that owns their working directory and shell. Paired devices connect with single-use 10-minute `dl-pair://v1` invites over `(DeviceId, epoch)`-fenced E2EE WebSocket channels (LAN direct or blind relay) to browse online sessions and fork any history point into an independent local session.
 
-## Visual concept: "The Orrery"
+## Aesthetic direction
 
-An orrery is a mechanical model of a system where bodies move on their own orbits
-around one centre. That is the shape of Daat Locus: one Core at the centre, devices
-as orbits, Actors as named bodies moving on them, messages as light travelling
-between them. The centre uses the project's own logo disc.
+- Palette derived from `dl-app`'s default `monet_seed = 0x3E5D9A` paired with warm stone neutrals in light mode (`#f6f5f1`) and cool charcoal in dark mode (`#0e1013`).
+- Straightforward sans-serif headings (`IBM Plex Sans` + `Noto Sans Variable`, weight 600, tight tracking, no italics) and `IBM Plex Mono` for commands, identifiers, and protocol metadata.
+- Architectural 1px hairlines and a subtle micro-grain surface overlay instead of numbered uppercase kickers, pulsing-dot pills, glowing borders, gradient headline text, or grid backgrounds.
+- Brand wordmarks, favicon, terminal-mode SVGs (`automatic.svg`, `confirm.svg`, `full-access.svg`), and avatars (`orbit.svg`, `kite.svg`) come directly from the Daat Locus repository.
 
-- Palette taken from the wordmark's warm greys (#211e1e / #f1ecec / #b7b1b1),
-  near-black ground, one luminous blue that echoes the product's message bubbles,
-  and a warm amber reserved for "boundary / approval" moments.
-- Type: an editorial serif for statements, a plain sans for reading, mono for
-  labels; the pixel wordmark stays as is.
-- Motion is slow and orbital and plays in full on every device; it only pauses
-  while the orrery is off-screen or the tab is hidden.
+## Page structure
 
-## App replicas
-
-Product screens are static HTML copies of the real WebUI, not invented
-interfaces. They follow `DaatLocus/webui`:
-
-- Tokens, radii, spacing and the Noto Sans UI font come from `webui/src/index.css`.
-- Avatars use a port of `generated-avatar.tsx` (`src/avatar.js`); the seed
-  decides the face, as in the app.
-- UI labels ("Delivered", "Read page", "Used browser", the Apps page) use the
-  app's own `en-US` / `zh-CN` locale strings.
-- Icons are the Lucide icons the app uses, in an inline sprite.
-- Screens: the main conversation with an Actor's work record (how it works),
-  the Apps page (tools), and a phone conversation where Daat Locus asks for a
-  permission (safety). They follow the site's light/dark theme.
-
-Other details: mono labels, a reading-progress line, a faint grid and film
-grain. Safety shows a request packet passing through the four gates.
-Blue = assigned / running, amber = boundary / review, green = done.
-
-## Narrative
-
-1. Hero — the orrery, one line: one conversation, many Actors, every device.
-2. A request in motion — you ask Core, Core names Actors, they work, results return.
-3. Anatomy — Actor = core + Apps; MCP as Apps.
-4. Boundaries — sandbox, review, appeal, no replay.
-5. Devices — one Core across machines; relay; single-device mode.
-6. Hands — ComputerUse, browser, web, terminal, phone, import.
-7. Models — providers, per-task choice.
-8. Get it — platforms, build from source, relay.
-
-The meaning of the name is deliberately not explained on the site; it is not
-documented in the project.
+1. **Topbar** — Wordmark, section anchors, theme toggle, language toggle (`zh-CN` / `en`), GitHub link, and `/app/` Web launch button.
+2. **Hero** — Plain headline, runtime summary, primary `/app/` launch CTA, native install anchor, and Apache-2.0 platform line.
+3. **Interactive Workbench** — Working HTML/CSS/JS specimen of `dl-next` with terminal mode switching, confirmation actions, shared browser takeover, `@page` draft attachment, and cross-device session forking.
+4. **Execution & Shared Browser** — Command review table and `tessera-webview` handoff mechanics.
+5. **Devices & Cross-Device Fork** — Pairing/epoch semantics and protocol diagram.
+6. **Architecture & Guarantees** — `DL.Runtime.verified`, Tessera UI, WASM + `v86` Linux, and Models / Search / MCP.
+7. **Install & Launch** — Platform matrix, `/app/` entry, and copyable `dl-next` build commands.
